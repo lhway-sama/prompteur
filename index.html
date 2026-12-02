@@ -30,13 +30,14 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
 #cur .w i{font-size:.36em}
 #cur .pp b{color:#5b636d}.pp{margin-left:-.3em}
 #cur .lat{font-size:.8em;font-weight:700;color:#c9d1d9;font-style:italic}
-#cur .w.ok b,#cur .w.ok i,#cur .lat.ok{color:var(--ok)}
+#cur .w.pass b,#cur .w.pass i,#cur .lat.pass{color:#fff}#cur .w.ok b,#cur .w.ok i,#cur .lat.ok{color:var(--ok)}.small .w.ok b{color:#3f9a64}.small .w.miss b{color:#ff9f43}#cur .w.miss b{color:#ff9f43}
 #cur .w.here b{text-decoration:underline;text-decoration-color:var(--cue);text-decoration-thickness:5px;text-underline-offset:8px}
 .small{font-size:clamp(20px,3vw,36px)}
 .small .w i{font-size:.45em}
 .small .lat{color:inherit}
 .line:has(.sing),.line:has(.singsub){flex-direction:column;align-items:center}.sing{font-size:clamp(36px,6vw,80px);font-weight:800;color:var(--cue)}
 .singsub{font-size:clamp(16px,2.2vw,24px);color:#9aa4ae;margin-top:10px}
+#fb{text-align:center;font-size:clamp(16px,2.2vw,22px);color:#9aa4ae;min-height:34px;padding:4px 20px}#fb b{color:var(--ok)}#fb em{color:#ff9f43;font-style:normal;font-weight:700}#chk{margin-left:14px;font-size:14px;color:#5b636d}#chk.live{color:var(--ok)}
 #bar{height:6px;background:#1d2228}
 #fill{height:100%;width:0;background:var(--ok);transition:width .25s}
 #bottom{display:flex;align-items:center;gap:14px;padding:12px 22px 18px;font-size:15px;color:var(--dim)}
@@ -51,13 +52,14 @@ button{background:#1d2228;color:var(--ink);border:0;border-radius:12px;padding:1
 </head>
 <body>
 <div id="app">
-  <div id="top"><span id="mic">🎤 <span id="dot"></span><span id="mtxt">micro coupé</span></span><span id="pos">1 / 17</span></div>
+  <div id="top"><span id="mic">🎤 <span id="dot"></span><span id="mtxt">micro coupé</span></span><span><span id="pos">1 / 17</span><span id="chk">vérif. des mots …</span></span></div>
   <div id="stage">
     <div id="prev" class="line prev small"></div>
     <div id="cue"></div>
     <div id="cur" class="line"></div>
     <div id="next" class="line next small"></div>
   </div>
+  <div id="fb"></div>
   <div id="bar"><div id="fill"></div></div>
   <div id="bottom"><button id="back">◀</button><span id="heard"><span id="lvl"></span></span><button id="fwd">▶</button></div>
 </div>
@@ -119,7 +121,7 @@ function lineHTML(st, cls) {
   if (st.wait) return `<div class="sing" style="font-size:clamp(28px,4.4vw,56px)">Diapo 1 · ESPACE = son · ESPACE = vidéo</div>${cls ? '' : '<div class="singsub">Touche l\'écran quand la vidéo est finie</div>'}`;
   if (st.sing) return `<div class="sing">♪ Chante le refrain ♪</div>${cls ? '' : '<div class="singsub">Touche l\'écran quand tu as fini</div>'}`;
   if (st.end) return `<div class="sing" style="color:var(--ok)">${cls ? '' : '谢谢！Bravo 👏'}</div>`;
-  return st.toks.map((x, i) => x.t === 'c' ? `<span class="w" data-i="${i}"><b>${x.py}</b><i>${x.ch}</i></span>` : x.t === 'l' ? `<span class="lat" data-i="${i}">${x.s}</span>` : `<span class="w pp"><b>${x.s.replace(/[“”《》«»：]/g,'').replace(/[，、]/g,',').replace(/。/g,'.').replace(/！/g,'!').replace(/？/g,'?').trim()}</b><i>&nbsp;</i></span>`).join('');
+  return st.toks.map((x, i) => x.t === 'c' ? `<span class="w${cls && st.result ? (st.result[i] ? ' ok' : ' miss') : ''}" data-i="${i}"><b>${x.py}</b><i>${x.ch}</i></span>` : x.t === 'l' ? `<span class="lat" data-i="${i}">${x.s}</span>` : `<span class="w pp"><b>${x.s.replace(/[“”《》«»：]/g,'').replace(/[，、]/g,',').replace(/。/g,'.').replace(/！/g,'!').replace(/？/g,'?').trim()}</b><i>&nbsp;</i></span>`).join('');
 }
 function render() {
   const st = STEPS[cur];
@@ -140,8 +142,10 @@ function paint() {
     let on;
     if (x.w) { on = c < heardN; c += x.w; }
     else on = heardN > 0 && c <= heardN;   // punctuation lights up once we reach it
-    el.classList.toggle('ok', on);
-    el.classList.remove('here');
+    const good = x.t === 'c' ? matched[i] : on;
+    el.classList.toggle('ok', !!good);
+    el.classList.toggle('pass', on && !good);
+    el.classList.remove('here', 'miss');
     if (x.t === 'c' && !on && firstMissing < 0) firstMissing = i;
   });
   if (firstMissing >= 0) $('cur').querySelector(`[data-i="${firstMissing}"]`)?.classList.add('here');
@@ -188,8 +192,20 @@ setInterval(() => {
   const n = st.total, quiet = performance.now() - lastVoice;
   if ((heardN >= n && quiet > 450) || (heardN >= Math.ceil(n * 0.75) && quiet > 1000) || (heardN >= Math.ceil(n * 0.6) && quiet > 2200)) finish();
 }, 100);
-function finish() { advancing = true; setTimeout(() => { advancing = false; go(cur + 1); }, 250); }
-function go(n) { cur = Math.max(0, Math.min(STEPS.length - 1, n)); lastHit = performance.now(); render(); }
+function finish() {
+  advancing = true;
+  setTimeout(() => {
+    const st = STEPS[cur];
+    if (st.toks && srLive()) {
+      st.result = matched.slice();
+      const miss = st.toks.filter((x, i) => x.t === 'c' && !matched[i]);
+      const ok = st.chars.length - miss.length;
+      $('fb').innerHTML = `Ligne ${cur}: <b>${ok}/${st.chars.length}</b> mots reconnus` + (miss.length ? ` · à revoir : <em>${miss.map(x => x.py).join(' ')}</em>` : ' 👌');
+    } else if (st.toks) { st.result = null; $('fb').textContent = ''; }
+    advancing = false; go(cur + 1);
+  }, srLive() ? 750 : 250);     // give the recogniser time to deliver its last words
+}
+function go(n) { cur = Math.max(0, Math.min(STEPS.length - 1, n)); lastHit = performance.now(); consumed = heardFull.length; render(); }
 
 async function startMic() {
   try {
@@ -224,11 +240,55 @@ function micUI() {
 }
 window.__frame = (rms, t) => frame(rms, t);   // for testing
 
+/* ---------- word check (Safari speech recognition) ----------
+   Runs alongside the voice follower. If it drops out, only the
+   checking pauses: the prompter keeps moving on your voice.       */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, srOn = false, srBlocked = false, srLastTry = 0, srLastResult = 0, heardFull = '', consumed = 0;
+const srLive = () => srOn && performance.now() - srLastResult < 15000;
+function startSR() {
+  if (!SR || srBlocked) return;
+  srLastTry = performance.now();
+  try { rec && rec.abort(); } catch (_) {}
+  const r = new SR(); rec = r;
+  r.lang = 'zh-CN'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  r.onresult = e => {
+    if (r !== rec) return;
+    let full = ''; for (let i = 0; i < e.results.length; i++) full += e.results[i][0].transcript;
+    srLastResult = performance.now(); srOn = true; heard(full);
+  };
+  r.onerror = e => { if (r === rec && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) srBlocked = true; };
+  r.onend = () => { if (r !== rec) return; heardFull = ''; consumed = 0; };
+  try { r.start(); } catch (_) {}
+}
+// keep it going quietly in the background (no flashing icon)
+setInterval(() => {
+  if (!started || !SR || srBlocked) return;
+  if (performance.now() - srLastTry > 4000 && performance.now() - srLastResult > 4000) startSR();
+  $('chk').className = srLive() ? 'live' : '';
+  $('chk').textContent = srBlocked ? 'vérif. des mots indisponible' : srLive() ? 'vérif. des mots ✓' : 'vérif. des mots …';
+}, 1000);
+function heard(full) {
+  heardFull = full;
+  const st = STEPS[cur]; if (!st.toks) return;
+  const text = full.slice(consumed).replace(/[^一-鿿]/g, '');
+  // greedy in-order match with sound-alike tolerance
+  let j = 0, lastW = 0, w = 0;
+  st.toks.forEach((x, i) => {
+    w += x.w || 0;
+    if (x.t !== 'c') return;
+    for (let k = j; k < Math.min(text.length, j + 6); k++) if (same(x.ch, text[k])) { matched[i] = true; j = k + 1; lastW = w; break; }
+  });
+  if (!advancing && lastW > heardN) { heardN = Math.min(st.total, lastW); lastHit = performance.now(); }
+  paint();
+}
+window.__heard = heard;   // for testing
+
 /* ---------- controls ---------- */
 $('go').onclick = async () => {
   started = true; $('start').style.display = 'none';
   try { await navigator.wakeLock?.request('screen'); } catch (_) {}
-  await startMic(); render();
+  await startMic(); startSR(); render();
 };
 $('fwd').onclick = e => { e.stopPropagation(); go(cur + 1); };
 $('back').onclick = e => { e.stopPropagation(); go(cur - 1); };

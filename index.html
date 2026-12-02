@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Prompteur · 一剪梅</title>
+<style>
+:root{--bg:#0d0f12;--ink:#e9edf1;--dim:#5b636d;--ok:#5fd38d;--cue:#ffd166}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+#app{position:fixed;inset:0;display:flex;flex-direction:column}
+#top{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;font-size:15px;color:var(--dim);letter-spacing:.08em}
+#mic{display:inline-flex;align-items:center;gap:8px}
+#dot{width:12px;height:12px;border-radius:50%;background:#444}
+#dot.on{background:#ff4d4d;box-shadow:0 0 0 0 rgba(255,77,77,.6);animation:pulse 1.4s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 12px rgba(255,77,77,0)}100%{box-shadow:0 0 0 0 rgba(255,77,77,0)}}
+#stage{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 5vw;gap:3vh}
+.line{text-align:center;transition:opacity .35s}
+.prev{opacity:.22;font-size:.45em}
+.next{opacity:.35}
+#cue{align-self:center;background:var(--cue);color:#1a1a1a;font-weight:800;font-size:clamp(16px,2.4vw,26px);padding:8px 18px;border-radius:999px;letter-spacing:.04em;visibility:hidden}
+#cue.show{visibility:visible;animation:blink 1s ease-in-out 3}
+@keyframes blink{50%{opacity:.35}}
+.line{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-end;column-gap:.32em;row-gap:.25em}
+.w{display:inline-flex;flex-direction:column;align-items:center;line-height:1.05}
+.w b{font-weight:700;letter-spacing:-.01em}
+.w i{font-style:normal;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#7c8590;font-weight:500;margin-top:.15em}
+#cur{font-size:clamp(38px,6.4vw,84px)}
+#cur .w i{font-size:.36em}
+#cur .pp b{color:#5b636d}.pp{margin-left:-.3em}
+#cur .lat{font-size:.8em;font-weight:700;color:#c9d1d9;font-style:italic}
+#cur .w.ok b,#cur .w.ok i,#cur .lat.ok{color:var(--ok)}
+#cur .w.here b{text-decoration:underline;text-decoration-color:var(--cue);text-decoration-thickness:5px;text-underline-offset:8px}
+.small{font-size:clamp(20px,3vw,36px)}
+.small .w i{font-size:.45em}
+.small .lat{color:inherit}
+.line:has(.sing){flex-direction:column;align-items:center}.sing{font-size:clamp(36px,6vw,80px);font-weight:800;color:var(--cue)}
+.singsub{font-size:clamp(16px,2.2vw,24px);color:#9aa4ae;margin-top:10px}
+#bar{height:6px;background:#1d2228}
+#fill{height:100%;width:0;background:var(--ok);transition:width .25s}
+#bottom{display:flex;align-items:center;gap:14px;padding:12px 22px 18px;font-size:15px;color:var(--dim)}
+#heard{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+button{background:#1d2228;color:var(--ink);border:0;border-radius:12px;padding:12px 18px;font-size:17px;font-weight:700}
+#start{position:fixed;inset:0;background:rgba(13,15,18,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;padding:30px;z-index:5}
+#start h1{margin:0;font-size:clamp(30px,5vw,54px)}
+#start p{margin:0;max-width:640px;color:#9aa4ae;font-size:18px;line-height:1.5}
+#start button{font-size:24px;padding:18px 40px;background:var(--ok);color:#0d0f12}
+#warn{color:var(--cue)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top"><span id="mic"><span id="dot"></span><span id="mtxt">micro coupé</span></span><span id="pos">1 / 17</span></div>
+  <div id="stage">
+    <div id="prev" class="line prev small"></div>
+    <div id="cue"></div>
+    <div id="cur" class="line"></div>
+    <div id="next" class="line next small"></div>
+  </div>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="bottom"><button id="back">◀</button><span id="heard">…</span><button id="fwd">▶</button></div>
+</div>
+<div id="start">
+  <h1>一剪梅 · prompteur</h1>
+  <p>Lis la ligne verte. Le prompteur t'écoute, colorie ce que tu as dit et passe tout seul à la suivante.<br>Si ça bloque : touche la droite de l'écran (suivant) ou la gauche (retour).</p>
+  <p id="warn"></p>
+  <button id="go">▶ Commencer</button>
+</div>
+<script>
+/* ---------- script ---------- */
+const STEPS = [
+ {cue:"Diapo 1 · ESPACE = son · ESPACE = vidéo · puis :", zh:"大家知道这个吗？", py:"dà jiā zhī dào zhè ge ma"},
+ {zh:"这个视频在中国很有名。", py:"zhè ge shì pín zài zhōng guó hěn yǒu míng"},
+ {cue:"ESPACE → diapo 2 · ESPACE → diapo 3", zh:"大家好！我叫 Chadi。", py:"dà jiā hǎo wǒ jiào"},
+ {zh:"我是 HEC 的学生。", py:"wǒ shì de xué sheng"},
+ {zh:"今天我想给大家介绍一首中文歌。", py:"jīn tiān wǒ xiǎng gěi dà jiā jiè shào yì shǒu zhōng wén gē"},
+ {cue:"ESPACE → diapo 4", zh:"这首歌叫《一剪梅》。", py:"zhè shǒu gē jiào yí jiǎn méi"},
+ {zh:"它是费玉清的歌，在网上很有名。", py:"tā shì fèi yù qīng de gē zài wǎng shang hěn yǒu míng"},
+ {cue:"ESPACE → diapo 5", zh:"我很喜欢这首歌，因为它很好听，也很好笑。", py:"wǒ hěn xǐ huan zhè shǒu gē yīn wèi tā hén hǎo tīng yě hén hǎo xiào"},
+ {cue:"ESPACE → diapo 6", zh:"现在我唱一下，请大家不要笑！", py:"xiàn zài wǒ chàng yí xià qǐng dà jiā bú yào xiào"},
+ {sing:true},
+ {cue:"ESPACE → diapo 7", zh:"雪，风，冷，心。", py:"xuě fēng lěng xīn"},
+ {zh:"“雪花”的意思是 « flocon »，“北风”的意思是 « vent du nord »。", py:"xuě huā de yì si shì běi fēng de yì si shì"},
+ {cue:"ESPACE → diapo 8", zh:"这首歌说：天气很冷，可是我的心不会变。", py:"zhè shǒu gē shuō tiān qì hěn lěng kě shì wǒ de xīn bú huì biàn"},
+ {zh:"你们喜欢这首歌吗？", py:"nǐ men xǐ huan zhè shǒu gē ma"},
+ {zh:"下次我们一起唱吧！", py:"xià cì wǒ men yì qǐ chàng ba"},
+ {zh:"谢谢大家！", py:"xiè xie dà jiā"},
+ {end:true}
+];
+const CJK = /[一-鿿]/;
+/* tokens: {t:'c', ch, py} Chinese char · {t:'l', s} latin word(s) · {t:'p', s} punctuation */
+STEPS.forEach(st => {
+  if (!st.zh) return;
+  const sy = st.py.split(/\s+/); let k = 0; const toks = [];
+  const re = /[一-鿿]|«[^»]*»|[A-Za-z][A-Za-z ]*[A-Za-z]|[A-Za-z]|[^一-鿿A-Za-z]+/g; let m;
+  while ((m = re.exec(st.zh))) {
+    const s = m[0];
+    if (CJK.test(s) && s.length === 1) toks.push({t:'c', ch:s, py:sy[k++] || ''});
+    else if (/[A-Za-z]/.test(s)) toks.push({t:'l', s:s.replace(/[«»]/g,'').trim()});
+    else if (s.trim()) toks.push({t:'p', s});
+  }
+  if (k !== sy.length) console.warn('pinyin count mismatch', st.zh, k, sy.length);
+  st.toks = toks; st.chars = toks.filter(x => x.t === 'c');
+});
+const TOTAL = STEPS.filter(s => !s.end).length;
+
+/* sound-alike groups so a slightly-off recognition still counts */
+const GROUPS = ['它他她','的得地','吗嘛妈麻','吧八把','首手守','歌哥个各','唱场长常','风疯峰丰','心新信','叫较觉','是事市式试视','在再','有又友','名明','笑效校','好号','很狠','雪学血','花华话','意义一亿以已','思丝斯司','天田添','气起汽器其','会回汇','变便遍','给','介界借','今金进','想向象像','文问闻','中钟终','国果过','频品','网往忘王','上尚','因音','为位','听','也','喜洗','欢','这着','请清情','要','不步部','下夏','次此','们门','谢写','家加佳','大打','知只之','道到','剪简见','梅没美','费飞','玉','说','我','你','冷','北','可','现','唱','叫'];
+const G = {}; GROUPS.forEach((g, i) => [...g].forEach(c => G[c] = i));
+const same = (a, b) => a === b || (G[a] !== undefined && G[a] === G[b]);
+
+/* ---------- render ---------- */
+const $ = id => document.getElementById(id);
+let cur = 0, matched = [], heardFull = '', consumed = 0, advancing = false, lastHit = 0;
+function lineHTML(st, cls) {
+  if (st.sing) return `<div class="sing">♪ Chante le refrain ♪</div>${cls ? '' : '<div class="singsub">Touche l\'écran quand tu as fini</div>'}`;
+  if (st.end) return `<div class="sing" style="color:var(--ok)">${cls ? '' : '谢谢！Bravo 👏'}</div>`;
+  return st.toks.map((x, i) => x.t === 'c' ? `<span class="w" data-i="${i}"><b>${x.py}</b><i>${x.ch}</i></span>` : x.t === 'l' ? `<span class="lat" data-i="${i}">${x.s}</span>` : `<span class="w pp"><b>${x.s.replace(/[“”《》«»：]/g,'').replace(/[，、]/g,',').replace(/。/g,'.').replace(/！/g,'!').replace(/？/g,'?').trim()}</b><i>&nbsp;</i></span>`).join('');
+}
+function render() {
+  const st = STEPS[cur];
+  $('prev').innerHTML = cur > 0 ? lineHTML(STEPS[cur - 1], 1) : '';
+  $('next').innerHTML = cur < STEPS.length - 1 ? lineHTML(STEPS[cur + 1], 1) : '';
+  $('cur').innerHTML = lineHTML(st);
+  const c = $('cue'); c.className = ''; c.textContent = st.cue || '';
+  if (st.cue) { void c.offsetWidth; c.className = 'show'; }
+  $('pos').textContent = Math.min(cur + 1, TOTAL) + ' / ' + TOTAL;
+  matched = st.toks ? st.toks.map(() => false) : [];
+  paint();
+}
+function paint() {
+  const st = STEPS[cur]; if (!st.toks) { $('fill').style.width = (st.end ? 100 : 0) + '%'; return; }
+  let firstMissing = -1;
+  st.toks.forEach((x, i) => {
+    const el = $('cur').querySelector(`[data-i="${i}"]`); if (!el) return;
+    el.classList.toggle('ok', matched[i]);
+    el.classList.remove('here');
+    if (x.t === 'c' && !matched[i] && firstMissing < 0) firstMissing = i;
+  });
+  if (firstMissing >= 0) $('cur').querySelector(`[data-i="${firstMissing}"]`)?.classList.add('here');
+  $('fill').style.width = (progress() * 100) + '%';
+}
+function progress() {
+  const st = STEPS[cur]; if (!st.chars || !st.chars.length) return 0;
+  let n = 0; st.toks.forEach((x, i) => { if (x.t === 'c' && matched[i]) n++; }); return n / st.chars.length;
+}
+
+/* ---------- matching ---------- */
+function align(st, text) {          // greedy in-order match, returns {m, end}
+  const m = st.toks.map(() => false); let j = 0, end = 0;
+  st.toks.forEach((x, i) => {
+    if (x.t !== 'c') return;
+    for (let k = j; k < Math.min(text.length, j + 6); k++) if (same(x.ch, text[k])) { m[i] = true; j = k + 1; end = k + 1; break; }
+  });
+  // latin words count once something after them is matched
+  st.toks.forEach((x, i) => { if (x.t === 'l' && m.slice(i + 1).some(Boolean)) m[i] = true; });
+  return {m, end};
+}
+function onHeard(full, isFinal) {
+  heardFull = full;
+  const text = full.slice(consumed).replace(/[^一-鿿]/g, '');
+  $('heard').textContent = full.slice(consumed) || '…';
+  const st = STEPS[cur]; if (!st.toks || advancing) return;
+  const {m, end} = align(st, text);
+  const before = progress();
+  m.forEach((v, i) => { if (v) matched[i] = true; });
+  paint();
+  const p = progress(), chars = st.chars.length;
+  if (p > before) lastHit = Date.now();
+  const lastIdx = st.toks.map((x, i) => x.t === 'c' ? i : -1).filter(i => i >= 0);
+  const tailOk = matched[lastIdx[lastIdx.length - 1]] || (chars > 4 && matched[lastIdx[lastIdx.length - 2]]);
+  if (p >= 0.85 || (p >= 0.6 && tailOk) || (p >= 0.75 && isFinal)) finish(end);
+}
+function finish(endInText) {
+  advancing = true;
+  // mark how much of the transcript was used by this line
+  const raw = heardFull.slice(consumed); let cjk = 0, cut = raw.length;
+  for (let k = 0; k < raw.length; k++) { if (CJK.test(raw[k])) { cjk++; if (cjk === endInText) { cut = k + 1; break; } } }
+  consumed += cut;
+  setTimeout(() => { advancing = false; go(cur + 1); }, 450);
+}
+// silence watchdog: if most of the line was said and nothing new for 2.5 s, move on
+setInterval(() => {
+  const st = STEPS[cur]; if (!st.toks || advancing || !listening) return;
+  if (progress() >= 0.75 && Date.now() - lastHit > 2500) { consumed = heardFull.length; advancing = true; setTimeout(() => { advancing = false; go(cur + 1); }, 200); }
+}, 300);
+
+function go(n) {
+  cur = Math.max(0, Math.min(STEPS.length - 1, n));
+  consumed = heardFull.length; lastHit = Date.now();
+  render();
+}
+
+/* ---------- speech recognition ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false, blocked = false;
+function startRec() {
+  if (!SR) return;
+  rec = new SR(); rec.lang = 'zh-CN'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.onresult = e => {
+    let full = '', fin = false;
+    for (let i = 0; i < e.results.length; i++) { full += e.results[i][0].transcript; if (i === e.results.length - 1) fin = e.results[i].isFinal; }
+    onHeard(full, fin);
+  };
+  rec.onstart = () => { listening = true; $('dot').className = 'on'; $('mtxt').textContent = 'écoute'; };
+  rec.onerror = e => {
+    $('mtxt').textContent = 'micro : ' + e.error;
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { blocked = true; $('mtxt').textContent = 'micro refusé : autorise-le (aA → Réglages du site) puis recharge'; }
+  };
+  rec.onend = () => { listening = false; $('dot').className = ''; heardFull = ''; consumed = 0; if (!blocked) setTimeout(() => { try { rec.start(); } catch (_) {} }, 150); };
+  try { rec.start(); } catch (_) {}
+}
+window.__feed = (full, fin) => onHeard(full, !!fin);   // for testing
+
+/* ---------- controls ---------- */
+$('go').onclick = async () => {
+  $('start').style.display = 'none';
+  try { await navigator.wakeLock?.request('screen'); } catch (_) {}
+  try { document.documentElement.requestFullscreen?.(); } catch (_) {}
+  startRec(); render();
+};
+$('fwd').onclick = e => { e.stopPropagation(); go(cur + 1); };
+$('back').onclick = e => { e.stopPropagation(); go(cur - 1); };
+$('stage').onclick = e => { if (e.clientX < innerWidth * .25) go(cur - 1); else go(cur + 1); };
+addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === ' ') go(cur + 1); if (e.key === 'ArrowLeft') go(cur - 1); });
+document.addEventListener('visibilitychange', async () => { if (!document.hidden) try { await navigator.wakeLock?.request('screen'); } catch (_) {} });
+if (!SR) $('warn').textContent = "La reconnaissance vocale n'est pas disponible dans ce navigateur : utilise Safari sur l'iPad (Réglages → Siri → Dictée activée). Les touches marchent quand même.";
+else if (!isSecureContext) $('warn').textContent = "Il faut ouvrir cette page en https pour que le micro marche.";
+render();
+</script>
+</body>
+</html>

@@ -11,7 +11,7 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
 #app{position:fixed;inset:0;display:flex;flex-direction:column}
 #top{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;font-size:15px;color:var(--dim);letter-spacing:.08em}
-#mic{display:inline-flex;align-items:center;gap:8px}
+#mic{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;cursor:pointer}#mic.off{background:#ff4d4d;color:#fff}
 #dot{width:12px;height:12px;border-radius:50%;background:#444}
 #dot.on{background:#ff4d4d;box-shadow:0 0 0 0 rgba(255,77,77,.6);animation:pulse 1.4s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 12px rgba(255,77,77,0)}100%{box-shadow:0 0 0 0 rgba(255,77,77,0)}}
@@ -35,12 +35,12 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
 .small{font-size:clamp(20px,3vw,36px)}
 .small .w i{font-size:.45em}
 .small .lat{color:inherit}
-.line:has(.sing){flex-direction:column;align-items:center}.sing{font-size:clamp(36px,6vw,80px);font-weight:800;color:var(--cue)}
+.line:has(.sing),.line:has(.singsub){flex-direction:column;align-items:center}.sing{font-size:clamp(36px,6vw,80px);font-weight:800;color:var(--cue)}
 .singsub{font-size:clamp(16px,2.2vw,24px);color:#9aa4ae;margin-top:10px}
 #bar{height:6px;background:#1d2228}
 #fill{height:100%;width:0;background:var(--ok);transition:width .25s}
 #bottom{display:flex;align-items:center;gap:14px;padding:12px 22px 18px;font-size:15px;color:var(--dim)}
-#heard{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+#heard{flex:1;font-size:20px;color:#9aa4ae;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
 button{background:#1d2228;color:var(--ink);border:0;border-radius:12px;padding:12px 18px;font-size:17px;font-weight:700}
 #start{position:fixed;inset:0;background:rgba(13,15,18,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;padding:30px;z-index:5}
 #start h1{margin:0;font-size:clamp(30px,5vw,54px)}
@@ -51,7 +51,7 @@ button{background:#1d2228;color:var(--ink);border:0;border-radius:12px;padding:1
 </head>
 <body>
 <div id="app">
-  <div id="top"><span id="mic"><span id="dot"></span><span id="mtxt">micro coupé</span></span><span id="pos">1 / 17</span></div>
+  <div id="top"><span id="mic">🎤 <span id="dot"></span><span id="mtxt">micro coupé</span></span><span id="pos">1 / 17</span></div>
   <div id="stage">
     <div id="prev" class="line prev small"></div>
     <div id="cue"></div>
@@ -70,7 +70,8 @@ button{background:#1d2228;color:var(--ink);border:0;border-radius:12px;padding:1
 <script>
 /* ---------- script ---------- */
 const STEPS = [
- {cue:"Diapo 1 · ESPACE = son · ESPACE = vidéo · puis :", zh:"大家知道这个吗？", py:"dà jiā zhī dào zhè ge ma"},
+ {wait:true},
+ {zh:"大家知道这个吗？", py:"dà jiā zhī dào zhè ge ma"},
  {zh:"这个视频在中国很有名。", py:"zhè ge shì pín zài zhōng guó hěn yǒu míng"},
  {cue:"ESPACE → diapo 2 · ESPACE → diapo 3", zh:"大家好！我叫 Chadi。", py:"dà jiā hǎo wǒ jiào"},
  {zh:"我是 HEC 的学生。", py:"wǒ shì de xué sheng"},
@@ -112,8 +113,9 @@ const same = (a, b) => a === b || (G[a] !== undefined && G[a] === G[b]);
 
 /* ---------- render ---------- */
 const $ = id => document.getElementById(id);
-let cur = 0, matched = [], heardFull = '', consumed = 0, advancing = false, lastHit = 0;
+let cur = 0, matched = [], heardN = 0, heardFull = '', consumed = 0, advancing = false, lastHit = 0, lastResult = 0;
 function lineHTML(st, cls) {
+  if (st.wait) return `<div class="sing" style="font-size:clamp(28px,4.4vw,56px)">Diapo 1 · ESPACE = son · ESPACE = vidéo</div>${cls ? '' : '<div class="singsub">Touche l\'écran quand la vidéo est finie</div>'}`;
   if (st.sing) return `<div class="sing">♪ Chante le refrain ♪</div>${cls ? '' : '<div class="singsub">Touche l\'écran quand tu as fini</div>'}`;
   if (st.end) return `<div class="sing" style="color:var(--ok)">${cls ? '' : '谢谢！Bravo 👏'}</div>`;
   return st.toks.map((x, i) => x.t === 'c' ? `<span class="w" data-i="${i}"><b>${x.py}</b><i>${x.ch}</i></span>` : x.t === 'l' ? `<span class="lat" data-i="${i}">${x.s}</span>` : `<span class="w pp"><b>${x.s.replace(/[“”《》«»：]/g,'').replace(/[，、]/g,',').replace(/。/g,'.').replace(/！/g,'!').replace(/？/g,'?').trim()}</b><i>&nbsp;</i></span>`).join('');
@@ -126,24 +128,27 @@ function render() {
   const c = $('cue'); c.className = ''; c.textContent = st.cue || '';
   if (st.cue) { void c.offsetWidth; c.className = 'show'; }
   $('pos').textContent = Math.min(cur + 1, TOTAL) + ' / ' + TOTAL;
-  matched = st.toks ? st.toks.map(() => false) : [];
+  matched = st.toks ? st.toks.map(() => false) : []; heardN = 0;
   paint();
 }
 function paint() {
   const st = STEPS[cur]; if (!st.toks) { $('fill').style.width = (st.end ? 100 : 0) + '%'; return; }
-  let firstMissing = -1;
+  let firstMissing = -1, c = 0;
   st.toks.forEach((x, i) => {
     const el = $('cur').querySelector(`[data-i="${i}"]`); if (!el) return;
-    el.classList.toggle('ok', matched[i]);
+    let on;
+    if (x.t === 'c') { on = c < heardN; c++; }
+    else on = heardN > 0 && c <= heardN;   // latin words / punctuation light up once we reach them
+    el.classList.toggle('ok', on);
     el.classList.remove('here');
-    if (x.t === 'c' && !matched[i] && firstMissing < 0) firstMissing = i;
+    if (x.t === 'c' && !on && firstMissing < 0) firstMissing = i;
   });
   if (firstMissing >= 0) $('cur').querySelector(`[data-i="${firstMissing}"]`)?.classList.add('here');
   $('fill').style.width = (progress() * 100) + '%';
 }
 function progress() {
   const st = STEPS[cur]; if (!st.chars || !st.chars.length) return 0;
-  let n = 0; st.toks.forEach((x, i) => { if (x.t === 'c' && matched[i]) n++; }); return n / st.chars.length;
+  return Math.min(1, heardN / st.chars.length);
 }
 
 /* ---------- matching ---------- */
@@ -158,32 +163,34 @@ function align(st, text) {          // greedy in-order match, returns {m, end}
   return {m, end};
 }
 function onHeard(full, isFinal) {
-  heardFull = full;
-  const text = full.slice(consumed).replace(/[^一-鿿]/g, '');
-  $('heard').textContent = full.slice(consumed) || '…';
+  heardFull = full; lastResult = Date.now();
+  const raw = full.slice(consumed), text = raw.replace(/[^一-鿿]/g, '');
+  $('heard').textContent = raw || '…';
   const st = STEPS[cur]; if (!st.toks || advancing) return;
-  const {m, end} = align(st, text);
-  const before = progress();
+  const n = st.chars.length;
+  // 1) exact / sound-alike matches, in order
+  const {m} = align(st, text);
   m.forEach((v, i) => { if (v) matched[i] = true; });
+  let lastExact = 0, c = 0;
+  st.toks.forEach((x, i) => { if (x.t === 'c') { c++; if (matched[i]) lastExact = c; } });
+  // 2) lenient: count how many syllables it heard, even if it guessed other characters
+  const byCount = Math.min(n, Math.round(text.length * 0.9));
+  const before = heardN;
+  heardN = Math.max(heardN, lastExact, byCount);
+  if (heardN > before) lastHit = Date.now();
   paint();
-  const p = progress(), chars = st.chars.length;
-  if (p > before) lastHit = Date.now();
-  const lastIdx = st.toks.map((x, i) => x.t === 'c' ? i : -1).filter(i => i >= 0);
-  const tailOk = matched[lastIdx[lastIdx.length - 1]] || (chars > 4 && matched[lastIdx[lastIdx.length - 2]]);
-  if (p >= 0.85 || (p >= 0.6 && tailOk) || (p >= 0.75 && isFinal)) finish(end);
+  const p = progress();
+  if (p >= 0.92 || (p >= 0.6 && isFinal)) finish();
 }
-function finish(endInText) {
+function finish() {
   advancing = true;
-  // mark how much of the transcript was used by this line
-  const raw = heardFull.slice(consumed); let cjk = 0, cut = raw.length;
-  for (let k = 0; k < raw.length; k++) { if (CJK.test(raw[k])) { cjk++; if (cjk === endInText) { cut = k + 1; break; } } }
-  consumed += cut;
+  consumed = heardFull.length;
   setTimeout(() => { advancing = false; go(cur + 1); }, 450);
 }
-// silence watchdog: if most of the line was said and nothing new for 2.5 s, move on
+// silence watchdog: if most of the line was heard and nothing new for 1.5 s, move on
 setInterval(() => {
-  const st = STEPS[cur]; if (!st.toks || advancing || !listening) return;
-  if (progress() >= 0.75 && Date.now() - lastHit > 2500) { consumed = heardFull.length; advancing = true; setTimeout(() => { advancing = false; go(cur + 1); }, 200); }
+  const st = STEPS[cur]; if (!st.toks || advancing || !started) return;
+  if (progress() >= 0.6 && Date.now() - lastHit > 1500) finish();
 }, 300);
 
 function go(n) {
@@ -194,35 +201,57 @@ function go(n) {
 
 /* ---------- speech recognition ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false, blocked = false;
+let rec = null, listening = false, blocked = false, lastTry = 0;
 function startRec() {
-  if (!SR) return;
-  rec = new SR(); rec.lang = 'zh-CN'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-  rec.onresult = e => {
+  if (!SR || blocked) return;
+  lastTry = Date.now();
+  try { rec && rec.abort(); } catch (_) {}
+  const r = new SR(); rec = r;
+  r.lang = 'zh-CN'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  r.onresult = e => {
+    if (r !== rec) return;
     let full = '', fin = false;
     for (let i = 0; i < e.results.length; i++) { full += e.results[i][0].transcript; if (i === e.results.length - 1) fin = e.results[i].isFinal; }
     onHeard(full, fin);
   };
-  rec.onstart = () => { listening = true; $('dot').className = 'on'; $('mtxt').textContent = 'écoute'; };
-  rec.onerror = e => {
-    $('mtxt').textContent = 'micro : ' + e.error;
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { blocked = true; $('mtxt').textContent = 'micro refusé : autorise-le (aA → Réglages du site) puis recharge'; }
+  r.onstart = () => { if (r !== rec) return; listening = true; lastResult = Date.now(); micUI(); };
+  r.onerror = e => {
+    if (r !== rec) return;
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { blocked = true; $('mtxt').textContent = 'micro refusé : Réglages → Safari → Micro → Autoriser, puis recharge'; }
   };
-  rec.onend = () => { listening = false; $('dot').className = ''; heardFull = ''; consumed = 0; if (!blocked) setTimeout(() => { try { rec.start(); } catch (_) {} }, 150); };
-  try { rec.start(); } catch (_) {}
+  r.onend = () => {
+    if (r !== rec) return;
+    listening = false; heardFull = ''; consumed = 0; micUI();
+    if (!blocked) setTimeout(() => { if (!listening) startRec(); }, 120);
+  };
+  try { r.start(); } catch (_) {}
 }
+function micUI() {
+  $('dot').className = listening ? 'on' : '';
+  $('mtxt').textContent = listening ? 'écoute' : 'micro en pause · touche 🎤';
+  $('mic').classList.toggle('off', !listening);
+}
+// self-healing: restart if the mic died, or if Safari stopped sending anything
+setInterval(() => {
+  if (!SR || blocked || !started) return;
+  if (!listening && Date.now() - lastTry > 1500) startRec();
+  else if (listening && !STEPS[cur].sing && !STEPS[cur].wait && Date.now() - lastResult > 9000) { lastResult = Date.now(); try { rec.abort(); } catch (_) {} }
+  micUI();
+}, 500);
 window.__feed = (full, fin) => onHeard(full, !!fin);   // for testing
 
 /* ---------- controls ---------- */
+let started = false;
 $('go').onclick = async () => {
-  $('start').style.display = 'none';
+  started = true; $('start').style.display = 'none';
   try { await navigator.wakeLock?.request('screen'); } catch (_) {}
   try { document.documentElement.requestFullscreen?.(); } catch (_) {}
   startRec(); render();
 };
 $('fwd').onclick = e => { e.stopPropagation(); go(cur + 1); };
 $('back').onclick = e => { e.stopPropagation(); go(cur - 1); };
-$('stage').onclick = e => { if (e.clientX < innerWidth * .25) go(cur - 1); else go(cur + 1); };
+$('stage').onclick = e => { if (!listening) startRec(); if (e.clientX < innerWidth * .25) go(cur - 1); else go(cur + 1); };
+$('mic').onclick = e => { e.stopPropagation(); startRec(); };
 addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === ' ') go(cur + 1); if (e.key === 'ArrowLeft') go(cur - 1); });
 document.addEventListener('visibilitychange', async () => { if (!document.hidden) try { await navigator.wakeLock?.request('screen'); } catch (_) {} });
 if (!SR) $('warn').textContent = "La reconnaissance vocale n'est pas disponible dans ce navigateur : utilise Safari sur l'iPad (Réglages → Siri → Dictée activée). Les touches marchent quand même.";
